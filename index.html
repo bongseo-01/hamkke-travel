@@ -291,12 +291,23 @@ function rawCall(action, payload) {
     x.timeout = 30000;
     x.onload = function () {
       if (x.status >= 200 && x.status < 300) done(x.responseText);
-      else reject(new Error('서버 응답 오류(' + x.status + ')가 발생했어요. 잠시 후 다시 시도해 주세요.'));
+      else reject(serverDown(x.status));
     };
-    x.onerror = function () { reject(new Error('네트워크 오류가 발생했어요. 인터넷 연결을 확인해 주세요.')); };
+    x.onerror = function () {
+      // 오프라인이 아닌데 실패하면, 구글이 서버를 막았거나 점검 중이라 오류 페이지가 온 경우가 대부분이에요.
+      if (navigator.onLine === false) reject(new Error('인터넷에 연결되어 있지 않아요. 연결을 확인한 뒤 다시 시도해 주세요.'));
+      else reject(serverDown(0));
+    };
     x.ontimeout = function () { reject(new Error('서버 응답이 늦어요. 잠시 후 다시 시도해 주세요.')); };
     x.send(JSON.stringify({ action: action, payload: payload || {} }));
   });
+}
+
+function serverDown(status) {
+  var e = new Error('앱 서버(구글)가 지금 응답하지 않아요. 구글 쪽에서 일시적으로 막혔거나 점검 중일 수 있어요. 잠시 후 다시 시도해 주세요.' +
+    (status ? ' (오류 ' + status + ')' : ''));
+  e.serverDown = true;
+  return e;
 }
 
 function call(action, payload, opts) {
@@ -476,8 +487,8 @@ function newTripModal() {
       '<div class="grid2"><label class="f"><span>시작일</span><input class="input" type="date" id="f_start" value="' + today + '"></label>' +
       '<label class="f"><span>종료일</span><input class="input" type="date" id="f_end" value="' + today + '"></label></div>' +
       '<label class="f"><span>내 이름</span><input class="input" id="f_name" maxlength="20" placeholder="예) 홍길동"></label>' +
-      '<label class="f"><span>관리자 비밀번호</span><input class="input" id="f_pin" type="password" maxlength="30" placeholder="4자 이상" autocomplete="new-password"></label>' +
-      '<p class="hint">관리자 비밀번호는 여행 정보 수정·참여자 삭제·여행 삭제에 필요해요. 잊지 않게 기억해 두세요.</p>',
+      '<label class="f"><span>관리 코드</span><input class="input" id="f_pin" type="text" maxlength="30" placeholder="4자 이상" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>' +
+      '<p class="hint">관리 코드는 여행 정보 수정·참여자 삭제·여행 삭제에 필요해요. 잊지 않게 기억해 두세요.</p>',
     actions: [
       { label: '취소', cls: 'ghost', onClick: closeModal },
       { label: '만들기', id: 'createOk', onClick: function (m) {
@@ -485,7 +496,7 @@ function newTripModal() {
                   endDate: val(m, '#f_end'), creatorName: val(m, '#f_name'), adminPin: val(m, '#f_pin') };
         if (!p.title) return toast('여행 이름을 입력해 주세요.', true);
         if (!p.creatorName) return toast('내 이름을 입력해 주세요.', true);
-        if (p.adminPin.length < 4) return toast('관리자 비밀번호는 4자 이상이에요.', true);
+        if (p.adminPin.length < 4) return toast('관리 코드는 4자 이상이에요.', true);
         if (p.endDate < p.startDate) return toast('종료일이 시작일보다 빨라요.', true);
         call('createTrip', p).then(function (r) {
           closeModal();
@@ -906,8 +917,8 @@ function viewMembers() {
 function viewAdmin() {
   var t = S.data.trip;
   if (!isAdmin()) {
-    return '<section class="card"><h2>관리자 모드</h2><p class="sub">여행 정보 수정, 참여자 삭제, 여행 삭제는 관리자 비밀번호가 필요해요.</p>' +
-      '<label class="f"><span>관리자 비밀번호</span><input class="input" id="a_pin" type="password" autocomplete="current-password"></label>' +
+    return '<section class="card"><h2>관리자 모드</h2><p class="sub">여행 정보 수정, 참여자 삭제, 여행 삭제는 관리 코드가 필요해요.</p>' +
+      '<label class="f"><span>관리 코드</span><input class="input" id="a_pin" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>' +
       '<button class="btn block" style="margin-top:14px" data-act="adminLogin">관리자 모드 켜기</button></section>';
   }
   return '<section class="card"><div class="between"><h2>여행 정보</h2><span class="tag">관리자</span></div>' +
@@ -917,9 +928,9 @@ function viewAdmin() {
     '<label class="f"><span>종료일</span><input class="input" type="date" id="a_end" value="' + h(t.endDate) + '"></label></div>' +
     '<p class="hint">기간을 줄여도 일정은 지워지지 않고 "기간 외"로 표시돼요.</p>' +
     '<button class="btn block" style="margin-top:12px" data-act="saveTrip">여행 정보 저장</button></section>' +
-    '<section class="card"><h2>관리자 비밀번호 변경</h2>' +
-    '<label class="f"><span>새 비밀번호</span><input class="input" id="a_newpin" type="password" autocomplete="new-password" placeholder="4자 이상"></label>' +
-    '<button class="btn soft block" style="margin-top:12px" data-act="changePin">비밀번호 변경</button></section>' +
+    '<section class="card"><h2>관리 코드 변경</h2>' +
+    '<label class="f"><span>새 관리 코드</span><input class="input" id="a_newpin" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="4자 이상"></label>' +
+    '<button class="btn soft block" style="margin-top:12px" data-act="changePin">관리 코드 변경</button></section>' +
     '<section class="card"><h2>기타</h2><div class="row" style="flex-wrap:wrap;margin-top:10px">' +
     '<button class="btn line sm" data-act="adminLogout">관리자 모드 끄기</button>' +
     '<button class="btn danger-soft sm" data-act="deleteTrip">여행 삭제</button></div></section>';
@@ -1007,8 +1018,8 @@ function setMe(id) { S.me = id; store.set('ht_me_' + S.tripId, id); rememberTrip
 
 function adminPrompt(fromJoin) {
   openModal({
-    locked: !!fromJoin, title: '관리자 모드', desc: '여행을 만들 때 정한 관리자 비밀번호를 입력하세요.',
-    body: '<label class="f"><span>관리자 비밀번호</span><input class="input" id="p_pin" type="password" autocomplete="current-password"></label>',
+    locked: !!fromJoin, title: '관리자 모드', desc: '여행을 만들 때 정한 관리 코드를 입력하세요.',
+    body: '<label class="f"><span>관리 코드</span><input class="input" id="p_pin" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>',
     actions: [
       { label: fromJoin ? '뒤로' : '취소', cls: 'ghost', onClick: function () { if (fromJoin) joinModal(); else closeModal(); } },
       { label: '확인', id: 'pinOk', onClick: function (m) { adminLogin(val(m, '#p_pin'), true); } }
@@ -1017,9 +1028,9 @@ function adminPrompt(fromJoin) {
 }
 
 function adminLogin(pin, fromModal) {
-  if (!pin) return toast('비밀번호를 입력해 주세요.', true);
+  if (!pin) return toast('관리 코드를 입력해 주세요.', true);
   call('verifyAdmin', { tripId: S.tripId, pin: pin }).then(function (ok) {
-    if (!ok) return toast('관리자 비밀번호가 맞지 않아요.', true);
+    if (!ok) return toast('관리 코드가 맞지 않아요.', true);
     S.admin = pin; sess.set('ht_admin_' + S.tripId, pin); rememberTrip(S.tripId);
     if (fromModal) closeModal();
     S.tab = 'admin'; store.set('ht_tab_' + S.tripId, 'admin');
@@ -1199,9 +1210,9 @@ document.getElementById('app').addEventListener('click', function (e) {
       return call('updateTrip', p).then(function (st) { setData(st); toast('여행 정보를 저장했어요.'); }).catch(fail);
     case 'changePin':
       var np = document.getElementById('a_newpin').value.trim();
-      if (np.length < 4) return toast('새 비밀번호는 4자 이상이에요.', true);
+      if (np.length < 4) return toast('새 관리 코드는 4자 이상이에요.', true);
       return call('updateTrip', { tripId: S.tripId, pin: S.admin, newPin: np }).then(function (st) {
-        S.admin = np; sess.set('ht_admin_' + S.tripId, np); setData(st); toast('비밀번호를 바꿨어요.');
+        S.admin = np; sess.set('ht_admin_' + S.tripId, np); setData(st); toast('관리 코드를 바꿨어요.');
       }).catch(fail);
   }
 });
@@ -1232,7 +1243,9 @@ function boot() {
     if (!trip && loc && loc.parameter && loc.parameter.src === 'home') trip = store.get('ht_last', '') || '';
     if (trip) openTrip(trip); else goHome();
   }).catch(function (e) {
-    document.getElementById('app').innerHTML = '<div class="card"><h2>앱을 시작하지 못했어요</h2><p class="sub">' + h(e.message) + '</p></div>';
+    document.getElementById('app').innerHTML = '<div class="card"><h2>' + (e.serverDown ? '서버에 연결하지 못했어요' : '앱을 시작하지 못했어요') + '</h2><p class="sub">' + h(e.message) + '</p>' +
+      (e.serverDown ? '<p class="sub" style="margin-top:8px">휴대폰이나 인터넷 문제는 아니에요. 계속 안 되면 여행을 만든 분에게 알려 주세요.</p>' : '') +
+      '<button class="btn block" style="margin-top:14px" onclick="location.reload()">다시 시도</button></div>';
   });
 }
 boot();
